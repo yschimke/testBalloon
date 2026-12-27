@@ -150,7 +150,14 @@ internal class RobolectricContext(
                     // Ui tests using Compose test rules must run on the Robolectric sandbox main thread. Otherwise,
                     // the following exception will be thrown (see issue #82):
                     //     "UnsupportedOperationException: main looper can only be controlled from main thread."
-                    withSandboxMainDispatcher(sandbox.robolectricClassLoader) {
+                    val mainDispatcher = SandboxMainDispatcher.createOrNull(sandbox.robolectricClassLoader)
+                    if (mainDispatcher != null) {
+                        mainDispatcher.withPlatformDispatcher {
+                            runBlocking(inheritableContext + mainDispatcher) {
+                                action()
+                            }
+                        }
+                    } else {
                         runBlocking(inheritableContext) {
                             action()
                         }
@@ -163,13 +170,6 @@ internal class RobolectricContext(
         } finally {
             applicationLifecycleTestElement = null
         }
-    }
-
-    /**
-     * Executes [action] with the sandbox's main dispatcher, even if a previous test has reset `Dispatchers.Main`.
-     */
-    suspend fun withMainDispatcher(action: suspend () -> Unit) {
-        withSandboxMainDispatcher(sandbox.robolectricClassLoader) { action() }
     }
 
     private suspend fun inheritableContext(): CoroutineContext = currentCoroutineContext().minusKey(Job).let {

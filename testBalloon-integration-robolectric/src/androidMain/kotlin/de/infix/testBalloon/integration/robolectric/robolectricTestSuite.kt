@@ -134,10 +134,6 @@ private class ApplicationLifecycleTraversal : TestConfig.ExecutionTraversal {
             robolectricContext.withApplicationLifecycle(testElement) {
                 testElement.elementAction()
             }
-        } else if (testElement is Test) {
-            robolectricContext.withMainDispatcher {
-                testElement.elementAction()
-            }
         } else {
             testElement.elementAction()
         }

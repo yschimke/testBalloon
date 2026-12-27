@@ -77,6 +77,15 @@ As with any other `TestConfig` configuration, Robolectric settings can be config
     }
     ```
 
+## Coroutines
+
+Robolectric test suites support `TestScope` and virtual time like any other test suite. Tests run on the sandbox's main thread. The default for `Dispatchers.Main` depends on the test's configuration:
+
+* With a `TestScope`, which is the default, `Dispatchers.Main` is a `StandardTestDispatcher` sharing the test's virtual time.
+* With `TestConfig.testScope(isEnabled = false)`, `Dispatchers.Main` is Android's main dispatcher, if `kotlinx-coroutines-android` is present. As Robolectric pauses the main looper by default, a test must invoke `shadowOf(Looper.getMainLooper()).idle()` to execute dispatched coroutines.
+
+A dispatcher configured via `TestConfig.mainDispatcher` takes precedence.
+
 ## Robolectric Resources
 
 * [Configuring Robolectric](https://robolectric.org/configuring/)

@@ -1,6 +1,7 @@
 package de.infix.testBalloon.framework.core
 
 import de.infix.testBalloon.framework.core.TestFixture.TestEnvelopeContext
+import de.infix.testBalloon.framework.core.internal.TestExecutionWrapper
 import de.infix.testBalloon.framework.core.internal.TestSetupReport
 import de.infix.testBalloon.framework.core.internal.runTestAwaitingCompletion
 import de.infix.testBalloon.framework.shared.AbstractTest
@@ -68,19 +69,23 @@ public class Test internal constructor(
                             TestEnvelopeContext.current()?.envelopeValue() as? TestFixture.BlockingEnvelope
                         val testScopeContext = TestScopeContext.current()
 
-                        if (blockingEnvelope != null) {
-                            val inheritableContext = inheritableContext()
-                            blockingEnvelope.execute(test = this@Test) {
-                                runTest(inheritableContext, timeout = testScopeContext?.timeout ?: 60.seconds) {
-                                    ExecutionScope(this@Test, this).action()
+                        TestExecutionWrapper.executeWrapped(
+                            usesTestScope = blockingEnvelope != null || testScopeContext != null
+                        ) {
+                            if (blockingEnvelope != null) {
+                                val inheritableContext = inheritableContext()
+                                blockingEnvelope.execute(test = this@Test) {
+                                    runTest(inheritableContext, timeout = testScopeContext?.timeout ?: 60.seconds) {
+                                        ExecutionScope(this@Test, this).action()
+                                    }
                                 }
-                            }
-                        } else {
-                            if (testScopeContext != null) {
-                                executeInTestScope(testScopeContext)
                             } else {
-                                coroutineScope {
-                                    ExecutionScope(this@Test, this).action()
+                                if (testScopeContext != null) {
+                                    executeInTestScope(testScopeContext)
+                                } else {
+                                    coroutineScope {
+                                        ExecutionScope(this@Test, this).action()
+                                    }
                                 }
                             }
                         }

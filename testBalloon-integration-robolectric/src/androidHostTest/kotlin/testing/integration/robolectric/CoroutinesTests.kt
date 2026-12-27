@@ -4,6 +4,8 @@ package testing.integration.robolectric
 
 import android.os.Looper
 import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.coroutineContext
+import de.infix.testBalloon.framework.core.mainDispatcher
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
 import de.infix.testBalloon.integration.robolectric.ApplicationLifetime
@@ -15,13 +17,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import org.robolectric.Shadows.shadowOf
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 
 val CoroutinesTests by testSuite {
@@ -64,9 +71,46 @@ internal class CoroutinesTestsContent :
             }
         }
 
-        test("Dispatchers.Main is the sandbox's main thread", testConfig = TestConfig.testScope(isEnabled = false)) {
+        test("Dispatchers.Main uses the test scope's virtual time on the main thread") {
+            withContext(Dispatchers.Default) {
+                withContext(Dispatchers.Main) {
+                    assertSame(Looper.getMainLooper(), Looper.myLooper())
+                    delay(1.hours)
+                }
+            }
+
+            assertEquals(1.hours.inWholeMilliseconds, testScope.currentTime)
+        }
+
+        test(
+            "Dispatchers.Main shares the scheduler of a configured test dispatcher",
+            testConfig = TestConfig.coroutineContext(UnconfinedTestDispatcher())
+        ) {
+            withContext(Dispatchers.Main) { delay(1.hours) }
+
+            assertEquals(1.hours.inWholeMilliseconds, testScope.currentTime)
+        }
+
+        test(
+            "a configured main dispatcher takes precedence",
+            testConfig = TestConfig.mainDispatcher(UnconfinedTestDispatcher())
+        ) {
+            var launched = false
+            launch(Dispatchers.Main) { launched = true }
+            assertTrue(launched)
+        }
+
+        test("Dispatchers.Main is the main looper's", testConfig = TestConfig.testScope(isEnabled = false)) {
             withContext(Dispatchers.Main.immediate) {
                 assertSame(Looper.getMainLooper(), Looper.myLooper())
             }
+
+            var launched = false
+            val job = launch(Dispatchers.Main) { launched = true }
+            yield()
+            assertFalse(launched)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(launched)
+            job.join()
         }
     })
