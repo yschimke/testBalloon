@@ -8,6 +8,7 @@ import de.infix.testBalloon.framework.core.coroutineContext
 import de.infix.testBalloon.framework.core.mainDispatcher
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.framework.core.withMainDispatcher
 import de.infix.testBalloon.integration.robolectric.ApplicationLifetime
 import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
 import de.infix.testBalloon.integration.robolectric.robolectric
@@ -98,6 +99,17 @@ internal class CoroutinesTestsContent :
             var launched = false
             launch(Dispatchers.Main) { launched = true }
             assertTrue(launched)
+        }
+
+        test("withMainDispatcher restores the default afterward") {
+            withMainDispatcher(UnconfinedTestDispatcher(testScope.testScheduler)) {
+                var launched = false
+                launch(Dispatchers.Main) { launched = true }
+                assertTrue(launched)
+            }
+
+            withContext(Dispatchers.Main) { delay(1.hours) }
+            assertEquals(1.hours.inWholeMilliseconds, testScope.currentTime)
         }
 
         test("Dispatchers.Main is the main looper's", testConfig = TestConfig.testScope(isEnabled = false)) {

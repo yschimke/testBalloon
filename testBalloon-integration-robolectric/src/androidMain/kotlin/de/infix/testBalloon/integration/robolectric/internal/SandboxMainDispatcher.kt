@@ -1,6 +1,7 @@
 package de.infix.testBalloon.integration.robolectric.internal
 
 import de.infix.testBalloon.framework.core.internal.TestExecutionWrapper
+import de.infix.testBalloon.framework.core.withMainDispatcher
 import de.infix.testBalloon.framework.shared.internal.TestBalloonInternalApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -9,8 +10,6 @@ import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
@@ -27,31 +26,17 @@ import kotlin.coroutines.EmptyCoroutineContext
 internal class SandboxMainDispatcher(private val platformDispatcher: MainCoroutineDispatcher) :
     TestExecutionWrapper() {
 
-    /** Executes [action], which sets up an application and runs tests, with the [platformDispatcher] as a default. */
-    inline fun <Result> withPlatformDispatcher(action: () -> Result): Result {
-        if (!mainDispatcherIsMissing()) return action()
-
-        Dispatchers.setMain(platformDispatcher)
-        try {
-            return action()
-        } finally {
-            Dispatchers.resetMain()
-        }
+    /** Executes [action], which runs tests, with the [platformDispatcher] as a default. */
+    suspend fun withPlatformDispatcher(action: suspend () -> Unit) {
+        if (mainDispatcherIsMissing()) withMainDispatcher(platformDispatcher, action) else action()
     }
 
     override suspend fun execute(usesTestScope: Boolean, action: suspend () -> Unit) {
-        // A previous test may have reset the main dispatcher.
-        withPlatformDispatcher {
-            if (usesTestScope && platformDispatcherIsActive()) {
-                Dispatchers.setMain(testDispatcher())
-                try {
-                    action()
-                } finally {
-                    Dispatchers.setMain(platformDispatcher)
-                }
-            } else {
-                action()
-            }
+        // The main dispatcher may be missing because a previous test has reset it.
+        if (mainDispatcherIsMissing() || platformDispatcherIsActive()) {
+            withMainDispatcher(if (usesTestScope) testDispatcher() else platformDispatcher, action)
+        } else {
+            action()
         }
     }
 

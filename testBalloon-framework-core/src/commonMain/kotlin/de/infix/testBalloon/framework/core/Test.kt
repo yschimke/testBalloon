@@ -69,6 +69,8 @@ public class Test internal constructor(
                             TestEnvelopeContext.current()?.envelopeValue() as? TestFixture.BlockingEnvelope
                         val testScopeContext = TestScopeContext.current()
 
+                        // With a blocking envelope, the test always executes via `runTest`, even if `testScope` is
+                        // disabled.
                         TestExecutionWrapper.executeWrapped(
                             usesTestScope = blockingEnvelope != null || testScopeContext != null
                         ) {

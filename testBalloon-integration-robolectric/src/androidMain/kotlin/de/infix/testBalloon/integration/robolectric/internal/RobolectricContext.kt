@@ -152,10 +152,8 @@ internal class RobolectricContext(
                     //     "UnsupportedOperationException: main looper can only be controlled from main thread."
                     val mainDispatcher = SandboxMainDispatcher.createOrNull(sandbox.robolectricClassLoader)
                     if (mainDispatcher != null) {
-                        mainDispatcher.withPlatformDispatcher {
-                            runBlocking(inheritableContext + mainDispatcher) {
-                                action()
-                            }
+                        runBlocking(inheritableContext + mainDispatcher) {
+                            mainDispatcher.withPlatformDispatcher(action)
                         }
                     } else {
                         runBlocking(inheritableContext) {

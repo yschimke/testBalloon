@@ -552,9 +552,11 @@ public fun TestConfig.singleThreaded(): TestConfig = executionWrapping { element
  *
  * If [dispatcher] is `null`, a single-threaded dispatcher is used.
  *
- * Note: Only one main dispatcher may exist at any point in time. Therefore,
- * – this configuration may not be overridden at lower levels of the [TestElement] hierarchy, and
- * - multiple [TestElement] hierarchies with a [mainDispatcher] configuration may not execute concurrently.
+ * This configuration may be overridden at lower levels of the [TestElement] hierarchy.
+ *
+ * Note: Only one main dispatcher may exist at any point in time. Therefore, multiple [TestElement] hierarchies with
+ * a [mainDispatcher] configuration may not execute concurrently.
+ *
  * Child elements inherit the main dispatcher as part of their [CoroutineContext].
  */
 public fun TestConfig.mainDispatcher(dispatcher: CoroutineDispatcher? = null): TestConfig =
@@ -598,45 +600,66 @@ internal class TestScopeContext(internal val isEnabled: Boolean, internal val ti
 }
 
 /**
- * Runs [action] with [dispatcher] set up as the main dispatcher, which will be reset afterward.
+ * Runs [action] with [dispatcher] set up as the main dispatcher, restoring the previous state afterward.
  *
  * If [dispatcher] is `null`, a single-threaded dispatcher is used.
  *
+ * Invocations can be nested: When an inner invocation completes, the main dispatcher of the enclosing one becomes
+ * effective again. Nesting is recognized via the [CoroutineContext].
+ *
  * See [Dispatchers.setMain] for details. This function, if used exclusively, ensures that only one main dispatcher
- * is active at any point in time.
+ * is active at any point in time. It rejects concurrent invocations.
  */
 public suspend fun withMainDispatcher(dispatcher: CoroutineDispatcher? = null, action: suspend () -> Unit) {
-    val previouslyChanged = mainDispatcherChanged.getAndSet(true)
-    require(!previouslyChanged) {
+    if (dispatcher != null) {
+        withNestedMainDispatcher(dispatcher, action)
+    } else {
+        withSingleThreadedDispatcher {
+            withNestedMainDispatcher(it, action)
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun withNestedMainDispatcher(dispatcher: CoroutineDispatcher, action: suspend () -> Unit) {
+    val enclosingContext = MainDispatcherContext.current()
+    val context = MainDispatcherContext(dispatcher)
+
+    // The active context differs from the enclosing one if another invocation is active in a concurrent coroutine.
+    require(activeMainDispatcherContext.compareAndSet(enclosingContext, context)) {
         "Another invocation of withMainDispatcher() is still active." +
             " Redirecting Dispatchers.Main again would introduce a conflict in its global state.\n" +
             "\tPlease avoid concurrent changes to Dispatchers.Main by executing tests" +
             " in isolation (e.g. in a separate MainDispatcher test compartment)."
     }
 
-    suspend fun withDispatcherOrSingleThreaded(action: suspend (mainDispatcher: CoroutineDispatcher) -> Unit) {
-        if (dispatcher != null) {
-            action(dispatcher)
-        } else {
-            withSingleThreadedDispatcher {
-                action(it)
-            }
-        }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    withDispatcherOrSingleThreaded { mainDispatcher ->
-        Dispatchers.setMain(mainDispatcher)
-        try {
+    try {
+        Dispatchers.setMain(dispatcher)
+        withContext(context) {
             action()
-        } finally {
-            Dispatchers.resetMain()
-            check(mainDispatcherChanged.getAndSet(false))
         }
+    } finally {
+        if (enclosingContext != null) {
+            Dispatchers.setMain(enclosingContext.dispatcher)
+        } else {
+            Dispatchers.resetMain()
+        }
+        check(activeMainDispatcherContext.compareAndSet(context, enclosingContext))
     }
 }
 
-private val mainDispatcherChanged = atomic(false)
+/**
+ * A context element identifying the innermost invocation of [withMainDispatcher] enclosing a coroutine.
+ */
+private class MainDispatcherContext(val dispatcher: CoroutineDispatcher) : AbstractCoroutineContextElement(Key) {
+    companion object {
+        private val Key = object : CoroutineContext.Key<MainDispatcherContext> {}
+
+        suspend fun current(): MainDispatcherContext? = currentCoroutineContext()[Key]
+    }
+}
+
+private val activeMainDispatcherContext = atomic<MainDispatcherContext?>(null)
 
 /**
  * Returns a test configuration which adds a [TestExecutionReport] to a test element hierarchy.

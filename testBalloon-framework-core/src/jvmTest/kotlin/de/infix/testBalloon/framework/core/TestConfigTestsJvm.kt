@@ -4,8 +4,12 @@ import de.infix.testBalloon.framework.core.internal.FrameworkTestUtilities
 import de.infix.testBalloon.framework.core.internal.TestFramework
 import de.infix.testBalloon.framework.core.internal.assertMessageStartsWith
 import de.infix.testBalloon.framework.core.internal.initializeTestFramework
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -98,20 +102,56 @@ class TestConfigTestsJvm {
     }
 
     @Test
-    fun mainDispatcherSetMoreThanOnce() {
+    fun mainDispatcherNested() {
         FrameworkTestUtilities.runTestWithTestFramework {
             val testSuite by testSuite(qualifiedPropertyName = "testSuite") {}
 
+            suspend fun mainThreadId() = withContext(Dispatchers.Main) { testPlatform.threadId() }
+
             @OptIn(ExperimentalCoroutinesApi::class)
-            withSingleThreadedDispatcher { alternativeMainDispatcher ->
-                TestConfig.mainDispatcher(alternativeMainDispatcher).executeWrapped(testSuite) {
-                    assertFailsWith<IllegalArgumentException> {
-                        TestConfig.mainDispatcher(Dispatchers.Unconfined).executeWrapped(testSuite) {
-                            // Must fail: setting a main dispatcher again
-                        }
-                    }.assertMessageStartsWith("Another invocation of withMainDispatcher() is still active.")
+            withSingleThreadedDispatcher { outerDispatcher ->
+                val originalThreadId = mainThreadId()
+                val outerThreadId = withContext(outerDispatcher) { testPlatform.threadId() }
+
+                TestConfig.mainDispatcher(outerDispatcher).executeWrapped(testSuite) {
+                    TestConfig.mainDispatcher().executeWrapped(testSuite) {
+                        val innerThreadId = mainThreadId()
+                        assertNotEquals(outerThreadId, innerThreadId)
+
+                        assertFailsWith<IllegalStateException> {
+                            withMainDispatcher(outerDispatcher) {
+                                assertEquals(outerThreadId, mainThreadId())
+                                error("innermost")
+                            }
+                        }.assertMessageStartsWith("innermost")
+                        assertEquals(innerThreadId, mainThreadId())
+                    }
+                    assertEquals(outerThreadId, mainThreadId())
                 }
+                assertEquals(originalThreadId, mainThreadId())
             }
+        }
+    }
+
+    @Test
+    fun mainDispatcherSetConcurrently() {
+        suspend fun assertConcurrentInvocationFails() = coroutineScope {
+            val otherInvocationMayComplete = CompletableDeferred<Unit>()
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                withMainDispatcher(Dispatchers.Unconfined) { otherInvocationMayComplete.await() }
+            }
+            assertFailsWith<IllegalArgumentException> {
+                withMainDispatcher(Dispatchers.Unconfined) {}
+            }.assertMessageStartsWith("Another invocation of withMainDispatcher() is still active.")
+            otherInvocationMayComplete.complete(Unit)
+        }
+
+        FrameworkTestUtilities.runTestWithTestFramework {
+            assertConcurrentInvocationFails()
+            // Siblings below a common enclosing invocation
+            withMainDispatcher(Dispatchers.Unconfined) { assertConcurrentInvocationFails() }
+            // Afterward, the state is clean.
+            withMainDispatcher(Dispatchers.Unconfined) {}
         }
     }
 }

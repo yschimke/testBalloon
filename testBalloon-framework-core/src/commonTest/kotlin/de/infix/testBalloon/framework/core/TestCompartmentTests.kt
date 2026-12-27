@@ -2,7 +2,6 @@ package de.infix.testBalloon.framework.core
 
 import de.infix.testBalloon.framework.core.internal.FrameworkTestUtilities
 import de.infix.testBalloon.framework.core.internal.assertElementPathsContainInOrder
-import de.infix.testBalloon.framework.core.internal.assertMessageStartsWith
 import de.infix.testBalloon.framework.core.internal.testInfrastructureSupportsConcurrency
 import de.infix.testBalloon.framework.shared.internal.Constants
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -14,7 +13,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -237,9 +235,7 @@ class TestCompartmentTests {
                     test("test1") {
                         uiThreadIds.add(testPlatform.threadId())
                         delay(1.milliseconds)
-                        assertFails {
-                            withMainDispatcher(Dispatchers.Default) {}
-                        }.assertMessageStartsWith("Another invocation of withMainDispatcher() is still active.")
+                        withMainDispatcher(Dispatchers.Default) {}
                     }
 
                     for (testNumber in 2..4) {
