@@ -622,7 +622,7 @@ public suspend fun withMainDispatcher(dispatcher: CoroutineDispatcher? = null, a
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private suspend fun withNestedMainDispatcher(dispatcher: CoroutineDispatcher, action: suspend () -> Unit) {
-    val enclosingContext = MainDispatcherContext.current()
+    val enclosingContext = currentCoroutineContext()[MainDispatcherContext.Key]
     val context = MainDispatcherContext(dispatcher)
 
     // The active context differs from the enclosing one if another invocation is active in a concurrent coroutine.
@@ -652,11 +652,7 @@ private suspend fun withNestedMainDispatcher(dispatcher: CoroutineDispatcher, ac
  * A context element identifying the innermost invocation of [withMainDispatcher] enclosing a coroutine.
  */
 private class MainDispatcherContext(val dispatcher: CoroutineDispatcher) : AbstractCoroutineContextElement(Key) {
-    companion object {
-        private val Key = object : CoroutineContext.Key<MainDispatcherContext> {}
-
-        suspend fun current(): MainDispatcherContext? = currentCoroutineContext()[Key]
-    }
+    companion object Key : CoroutineContext.Key<MainDispatcherContext>
 }
 
 private val activeMainDispatcherContext = atomic<MainDispatcherContext?>(null)
