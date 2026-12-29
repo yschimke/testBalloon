@@ -9,6 +9,8 @@ import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class JUnit4TestSuiteTests {
@@ -38,8 +40,13 @@ class JUnit4TestSuiteTests {
                         val myRule = rule(TestMethodLoggingRule())
                     }
                 } asContextForEach {
-                    test("test 1") {
-                        myRule.log("from test 1")
+                    test("test with TestScope") {
+                        myRule.log("from ${it.test.testElementName}, timeout ${it.testTimeout}")
+                    }
+
+                    test("test without TestScope", testConfig = TestConfig.testScope(isEnabled = false)) {
+                        assertFailsWith<IllegalStateException> { it.testScope }
+                        myRule.log("from ${it.test.testElementName}")
                     }
                 }
             }
@@ -63,9 +70,12 @@ class JUnit4TestSuiteTests {
                 finishedTestEvents().assertAllSucceeded()
                 assertContentEquals(
                     listOf(
-                        "Before test: test 1(suite1)",
-                        "from test 1",
-                        "After test: test 1(suite1)",
+                        "Before test: test with TestScope(suite1)",
+                        "from test with TestScope, timeout 1m",
+                        "After test: test with TestScope(suite1)",
+                        "Before test: test without TestScope(suite1)",
+                        "from test without TestScope",
+                        "After test: test without TestScope(suite1)",
                         "no rule from test 1"
                     ),
                     trace.elements()

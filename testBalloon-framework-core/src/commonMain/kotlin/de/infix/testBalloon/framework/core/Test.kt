@@ -69,16 +69,23 @@ public class Test internal constructor(
                             TestEnvelopeContext.current()?.envelopeValue() as? TestFixture.BlockingEnvelope
                         val testScopeContext = TestScopeContext.current()
 
-                        // With a blocking envelope, the test always executes via `runTest`, even if `testScope` is
-                        // disabled.
-                        TestExecutionWrapper.executeWrapped(
-                            usesTestScope = blockingEnvelope != null || testScopeContext != null
-                        ) {
+                        TestExecutionWrapper.executeWrapped(usesTestScope = testScopeContext != null) {
                             if (blockingEnvelope != null) {
                                 val inheritableContext = inheritableContext()
                                 blockingEnvelope.execute(test = this@Test) {
+                                    // TODO: We'd like to use a `runTest` only if `testScopeContext` is present.
+                                    //     https://github.com/infix-de/testBalloon/issues/117
                                     runTest(inheritableContext, timeout = testScopeContext?.timeout ?: 60.seconds) {
-                                        ExecutionScope(this@Test, this).action()
+                                        if (testScopeContext != null) {
+                                            ExecutionScope(
+                                                test = this@Test,
+                                                scope = this,
+                                                testScopeOrNull = this,
+                                                testTimeout = testScopeContext.timeout
+                                            ).action()
+                                        } else {
+                                            ExecutionScope(test = this@Test, scope = this).action()
+                                        }
                                     }
                                 }
                             } else {
@@ -86,7 +93,7 @@ public class Test internal constructor(
                                     executeInTestScope(testScopeContext)
                                 } else {
                                     coroutineScope {
-                                        ExecutionScope(this@Test, this).action()
+                                        ExecutionScope(test = this@Test, scope = this).action()
                                     }
                                 }
                             }
@@ -107,10 +114,10 @@ public class Test internal constructor(
         TestScope(inheritableContext())
             .runTestAwaitingCompletion(timeout = testScopeContext.timeout) TestScope@{
                 ExecutionScope(
-                    this@Test,
-                    CoroutineScope(currentCoroutineContext()),
-                    this@TestScope,
-                    testScopeContext.timeout
+                    test = this@Test,
+                    scope = CoroutineScope(currentCoroutineContext()),
+                    testScopeOrNull = this@TestScope,
+                    testTimeout = testScopeContext.timeout
                 ).action()
             }
     }
