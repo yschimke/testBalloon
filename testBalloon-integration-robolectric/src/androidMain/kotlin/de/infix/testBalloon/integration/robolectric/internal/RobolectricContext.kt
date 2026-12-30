@@ -88,7 +88,7 @@ internal class RobolectricContext(
             val interceptors = Interceptors(AndroidInterceptors.all())
             dependencies.androidConfigurer.configure(builder, interceptors)
             dependencies.androidConfigurer.withConfig(builder, config) // uses: config.{shadows,instrumentedPackages}
-            builder.doNotAcquireCoroutines()
+
             settings?.portableClasses?.forEach {
                 builder.doNotAcquireClass(it.java)
             }
@@ -99,6 +99,7 @@ internal class RobolectricContext(
             @OptIn(TestBalloonInternalApi::class)
             builder
                 .doNotAcquirePackage("${Constants.PACKAGE_BASE_NAME}.")
+                .doNotAcquireCoroutines()
                 .build()
         }
 
@@ -150,15 +151,8 @@ internal class RobolectricContext(
                     // Ui tests using Compose test rules must run on the Robolectric sandbox main thread. Otherwise,
                     // the following exception will be thrown (see issue #82):
                     //     "UnsupportedOperationException: main looper can only be controlled from main thread."
-                    val mainDispatcher = SandboxMainDispatcher.createOrNull(sandbox.robolectricClassLoader)
-                    if (mainDispatcher != null) {
-                        runBlocking(inheritableContext + mainDispatcher) {
-                            mainDispatcher.withPlatformDispatcher(action)
-                        }
-                    } else {
-                        runBlocking(inheritableContext) {
-                            action()
-                        }
+                    runBlocking(inheritableContext + sandbox.mainDispatcherContext()) {
+                        action()
                     }
                 } finally {
                     testEnvironment.tearDownApplication()
@@ -226,3 +220,38 @@ private fun SandboxManager.androidSandbox(
         throw exception.targetException
     }
 }
+
+/**
+ * Excludes `kotlinx-coroutines-core` and `kotlinx-coroutines-test` from being re-loaded by the sandbox.
+ *
+ * TestBalloon runs tests, including those inside a sandbox, with coroutines from the outside JVM. If a sandbox had its
+ * own incarnation of the coroutines library, the test's code could not access a `TestScope` created by TestBalloon,
+ * and would not recognize the dispatcher and job in its coroutine context.
+ *
+ * Integrations like `kotlinx-coroutines-android` depend on classes which only exist inside the sandbox. These must
+ * still be loaded there. As they share the `kotlinx.coroutines` package prefix, the shared packages are listed one by
+ * one.
+ */
+private fun InstrumentationConfiguration.Builder.doNotAcquireCoroutines() = apply {
+    // Classes residing directly in `kotlinx.coroutines`: These start with an uppercase letter, unlike subpackages.
+    for (initial in 'A'..'Z') doNotAcquirePackage("$COROUTINES_PACKAGE.$initial")
+
+    for (subpackage in sharedSubpackages) doNotAcquirePackage("$COROUTINES_PACKAGE.$subpackage.")
+}
+
+private const val COROUTINES_PACKAGE = "kotlinx.coroutines"
+
+private val sharedSubpackages = listOf(
+    "channels",
+    "debug",
+    "flow",
+    "future",
+    "internal",
+    "intrinsics",
+    "scheduling",
+    "selects",
+    "stream",
+    "sync",
+    "test",
+    "time"
+)

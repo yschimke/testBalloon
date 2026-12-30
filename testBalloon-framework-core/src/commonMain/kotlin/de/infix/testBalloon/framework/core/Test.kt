@@ -1,7 +1,7 @@
 package de.infix.testBalloon.framework.core
 
 import de.infix.testBalloon.framework.core.TestFixture.TestEnvelopeContext
-import de.infix.testBalloon.framework.core.internal.TestExecutionWrapper
+import de.infix.testBalloon.framework.core.internal.TestExecutionWrappingContext
 import de.infix.testBalloon.framework.core.internal.TestSetupReport
 import de.infix.testBalloon.framework.core.internal.runTestAwaitingCompletion
 import de.infix.testBalloon.framework.shared.AbstractTest
@@ -69,7 +69,7 @@ public class Test internal constructor(
                             TestEnvelopeContext.current()?.envelopeValue() as? TestFixture.BlockingEnvelope
                         val testScopeContext = TestScopeContext.current()
 
-                        TestExecutionWrapper.executeWrapped(usesTestScope = testScopeContext != null) {
+                        TestExecutionWrappingContext.executeWrapped(usesTestScope = testScopeContext != null) {
                             if (blockingEnvelope != null) {
                                 val inheritableContext = inheritableContext()
                                 blockingEnvelope.execute(test = this@Test) {

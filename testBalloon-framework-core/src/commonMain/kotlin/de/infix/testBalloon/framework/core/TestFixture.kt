@@ -305,12 +305,12 @@ public class TestFixture<Value : Any> internal constructor(
     }
 
     /**
-     * A context element providing a test execution envelope value.
+     * A coroutine context element providing a fixture value to each [Test] whose coroutine context it is present in.
      *
      * Normally, a fixture value is captured directly into the inner test lambda, without the test being aware
-     * of it. For a [BlockingEnvelope], this is insufficient, as it needs to be examined outside the execution of
-     * the inner test lambda. This coroutine context element, inserted via the test's [TestConfig], provides
-     * the envelope directly to its test for examination before execution.
+     * of it. If the fixture value is a [BlockingEnvelope], this is insufficient, as it needs to be examined outside
+     * the execution of the inner test lambda. This coroutine context element, inserted via the test's [TestConfig],
+     * provides the fixture value as `envelopeValue()` directly to its test for examination before execution.
      */
     internal class TestEnvelopeContext(private val newValue: suspend () -> Any) :
         AbstractCoroutineContextElement(Key) {

@@ -8,13 +8,12 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * A coroutine context element wrapping the execution of each [Test] below it.
+ * A coroutine context element wrapping the execution of each [Test] whose coroutine context it is present in.
  *
- * Unlike [TestConfig.ExecutionTraversal], it executes inside the test's own [TestConfig]. This enables an integration
- * to prepare an environment which depends on the test's effective configuration.
+ * Unlike [TestConfig] wrappers, this context's [execute] function runs inside the test's effective configuration.
  */
 @TestBalloonInternalApi
-public abstract class TestExecutionWrapper : AbstractCoroutineContextElement(Key) {
+public abstract class TestExecutionWrappingContext : AbstractCoroutineContextElement(Key) {
     /**
      * Executes the test via [action], which must be invoked exactly once.
      *
@@ -23,7 +22,7 @@ public abstract class TestExecutionWrapper : AbstractCoroutineContextElement(Key
     public abstract suspend fun execute(usesTestScope: Boolean, action: suspend () -> Unit)
 
     internal companion object {
-        private val Key = object : CoroutineContext.Key<TestExecutionWrapper> {}
+        private val Key = object : CoroutineContext.Key<TestExecutionWrappingContext> {}
 
         suspend fun executeWrapped(usesTestScope: Boolean, action: suspend () -> Unit) {
             val wrapper = currentCoroutineContext()[Key]
