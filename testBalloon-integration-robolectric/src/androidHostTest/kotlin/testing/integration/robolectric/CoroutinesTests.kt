@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 
 val CoroutinesTests by testSuite {
-    for (apiLevel in listOf(34, 28)) {
+    for (apiLevel in listOf(34, 27)) {
         for (lifetime in ApplicationLifetime.entries) {
             robolectricTestSuite<CoroutinesTestsContent>(
                 "API level $apiLevel, lifetime $lifetime",
