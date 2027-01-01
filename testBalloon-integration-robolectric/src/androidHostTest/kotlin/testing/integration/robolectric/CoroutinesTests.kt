@@ -5,6 +5,7 @@ package testing.integration.robolectric
 import android.os.Looper
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.coroutineContext
+import de.infix.testBalloon.framework.core.disable
 import de.infix.testBalloon.framework.core.mainDispatcher
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
@@ -134,7 +135,7 @@ internal class BasicCoroutinesTestsContent :
             assertEquals(1.hours.inWholeMilliseconds, testScope.currentTime)
         }
 
-        test("Dispatchers.Main is the main looper's", testConfig = TestConfig.testScope(isEnabled = false)) {
+        test("Dispatchers.Main.immediate is the main looper's", testConfig = TestConfig.testScope(isEnabled = false)) {
             withContext(Dispatchers.Main.immediate) {
                 assertSame(Looper.getMainLooper(), Looper.myLooper())
             }
@@ -146,6 +147,12 @@ internal class BasicCoroutinesTestsContent :
             shadowOf(Looper.getMainLooper()).idle()
             assertTrue(launched)
             job.join()
+        }
+
+        test("Dispatchers.Main without testScope", testConfig = TestConfig.testScope(isEnabled = false).disable()) {
+            // TODO: This causes a hang. Using Dispatchers.Main.immediate instead will make it proceed.
+            //     See https://github.com/infix-de/testBalloon/issues/119.
+            withContext(Dispatchers.Main) {}
         }
     })
 
