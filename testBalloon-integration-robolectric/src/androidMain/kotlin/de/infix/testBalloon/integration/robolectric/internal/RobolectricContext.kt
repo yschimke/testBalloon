@@ -1,3 +1,5 @@
+@file:OptIn(TestBalloonInternalApi::class)
+
 package de.infix.testBalloon.integration.robolectric.internal
 
 import de.infix.testBalloon.framework.core.Test
@@ -85,7 +87,6 @@ internal class RobolectricContext(
         val defaultSdk: Sdk by lazy { dependencies.sdkPicker.selectSdks(configuration, manifest).first() }
 
         val sdk = (config.sdk.firstOrNull()?.let { sdkCollection.getSdk(it) } ?: defaultSdk).also {
-            @OptIn(TestBalloonInternalApi::class)
             logDebug { "${testPlatform.displayName}: Using Robolectric configured for $it" }
         }
 
@@ -102,7 +103,6 @@ internal class RobolectricContext(
                 // Always make a notation a full package name, even if it does not end with '.'.
                 builder.doNotAcquirePackage(if (it.endsWith('.')) it else "$it.")
             }
-            @OptIn(TestBalloonInternalApi::class)
             builder
                 .doNotAcquirePackage("${Constants.PACKAGE_BASE_NAME}.")
                 .doNotAcquireCoroutines()
@@ -126,8 +126,8 @@ internal class RobolectricContext(
      * Returns a Robolectric sandbox-instrumented Java class for [suiteClass].
      */
     @Suppress("UNCHECKED_CAST")
-    fun instrumentedClass(suiteClass: KClass<out RobolectricTestSuiteContent>): Class<RobolectricTestSuiteContent> =
-        sandbox.robolectricClassLoader.loadClass(suiteClass.qualifiedName) as Class<RobolectricTestSuiteContent>
+    fun <Type : Any> instrumentedClass(suiteClass: KClass<out Type>): Class<Type> =
+        sandbox.robolectricClassLoader.loadClass(suiteClass.qualifiedName) as Class<Type>
 
     private var applicationLifecycleTestElement: TestElement? = null
     val applicationLifecycleStarted get() = applicationLifecycleTestElement != null
@@ -158,7 +158,13 @@ internal class RobolectricContext(
                     // the following exception will be thrown (see issue #82):
                     //     "UnsupportedOperationException: main looper can only be controlled from main thread."
                     runBlocking(inheritableContext + sandboxMainDispatcherExecutionEnvelope()) {
-                        action()
+                        if (testElement is Test || mainDispatcherIsPresent()) {
+                            action()
+                        } else {
+                            // Suite-level test fixtures close outside any test, so provide a main dispatcher for them,
+                            // but not a test dispatcher, as this would make all tests within the test suite inherit it.
+                            withMainDispatcher(mainLooperDispatcher, action)
+                        }
                     }
                 } finally {
                     testEnvironment.tearDownApplication()
@@ -182,25 +188,51 @@ internal class RobolectricContext(
     /**
      * Returns a coroutine context element providing each [Test] with a Sandbox main dispatcher if necessary.
      *
-     * - A sandbox dispatcher will not be provided if `kotlinx-coroutines-android` is missing.
-     * - A test using a `TestScope` gets a [StandardTestDispatcher] sharing its virtual time. As Robolectric runs the
-     *   test on the sandbox's main thread, that is where coroutines dispatched to [Dispatchers.Main] run, too.
+     * - A main dispatcher which has already been set, for example via `TestConfig.mainDispatcher`, stays in effect.
+     * - Otherwise a test using a `TestScope` gets a [StandardTestDispatcher] sharing its virtual time. As Robolectric
+     *   runs the test on the sandbox's main thread, that is where coroutines dispatched to [Dispatchers.Main] run, too.
      * - Otherwise a sandbox dispatcher is used, which dispatches to the sandbox's main looper. Robolectric pauses this
      *   looper by default, so a test must idle it to make progress.
-     *
-     * A main dispatcher which has already been set, for example via `TestConfig.mainDispatcher`, stays in effect.
      */
-    private fun sandboxMainDispatcherExecutionEnvelope(): CoroutineContext {
-        // The dispatcher context must be created via `robolectricClassLoader`, as it depends on the sandbox's `Looper`.
+    private fun sandboxMainDispatcherExecutionEnvelope(): Test.ExecutionEnvelope = object : Test.ExecutionEnvelope() {
+        override suspend fun execute(test: Test, testAction: suspend () -> Unit) {
+            fun platformDispatcherIsActive() = Dispatchers.Main.immediate === mainLooperDispatcher.immediate
 
-        val factoryClass = try {
-            sandbox.robolectricClassLoader.loadClass("kotlinx.coroutines.android.HandlerDispatcherKt")
-        } catch (_: ClassNotFoundException) {
-            return EmptyCoroutineContext
+            if (!mainDispatcherIsPresent() || platformDispatcherIsActive()) {
+                val mainDispatcher = if (TestScopeContext.current() != null) {
+                    @OptIn(ExperimentalStdlibApi::class)
+                    val inheritedDispatcher = currentCoroutineContext()[CoroutineDispatcher] as? TestDispatcher
+                    // Without an inherited scheduler, the `TestScope` will adopt the main dispatcher's.
+                    StandardTestDispatcher(inheritedDispatcher?.scheduler)
+                } else {
+                    mainLooperDispatcher
+                }
+                withMainDispatcher(mainDispatcher) {
+                    testAction()
+                }
+            } else {
+                testAction()
+            }
         }
+    }
 
-        val looperClass = sandbox.robolectricClassLoader.loadClass("android.os.Looper")
-        val handlerClass = sandbox.robolectricClassLoader.loadClass("android.os.Handler")
+    private fun mainDispatcherIsPresent(): Boolean = try {
+        Dispatchers.Main.isDispatchNeeded(EmptyCoroutineContext) // invoked to check if it throws
+        true
+    } catch (_: IllegalStateException) {
+        false
+    }
+
+    /**
+     * Returns a Robolectric main dispatcher based on the sandbox's `Looper`.
+     */
+    private val mainLooperDispatcher: MainCoroutineDispatcher by lazy {
+        // The dispatcher must be created via `robolectricClassLoader`, as it depends on the sandbox's `Looper`.
+
+        val handlerDispatcherKtFileFacadeClass =
+            sandbox.robolectricClassLoader.loadClass("kotlinx.coroutines.android.HandlerDispatcherKt")
+        val looperClass = instrumentedClass(android.os.Looper::class)
+        val handlerClass = instrumentedClass(android.os.Handler::class)
         val mainLooper = looperClass.getMethod("getMainLooper").invoke(null)
         val handler = try {
             // Like Android's own main dispatcher, do not wait for the next frame.
@@ -210,41 +242,11 @@ internal class RobolectricContext(
         }
 
         // Invoke `Handler.asCoroutineDispatcher(name)`.
-        val mainLooperDispatcher = factoryClass.getMethod("from", handlerClass, String::class.java)
+        handlerDispatcherKtFileFacadeClass.getMethod("from", handlerClass, String::class.java)
             .invoke(null, handler, "Dispatchers.Robolectric.Main") as MainCoroutineDispatcher
-
-        @OptIn(TestBalloonInternalApi::class)
-        return object : Test.ExecutionEnvelope() {
-            override suspend fun execute(test: Test, testAction: suspend () -> Unit) {
-                val mainDispatcherIsPresent: Boolean = try {
-                    Dispatchers.Main.isDispatchNeeded(EmptyCoroutineContext) // invoked to check if it throws
-                    true
-                } catch (_: IllegalStateException) {
-                    false
-                }
-
-                fun platformDispatcherIsActive() = Dispatchers.Main.immediate === mainLooperDispatcher.immediate
-
-                if (!mainDispatcherIsPresent || platformDispatcherIsActive()) {
-                    val mainDispatcher = if (TestScopeContext.current() != null) {
-                        @OptIn(ExperimentalStdlibApi::class)
-                        val inheritedDispatcher = currentCoroutineContext()[CoroutineDispatcher] as? TestDispatcher
-                        // Without an inherited scheduler, the `TestScope` will adopt the main dispatcher's.
-                        StandardTestDispatcher(inheritedDispatcher?.scheduler)
-                    } else {
-                        mainLooperDispatcher
-                    }
-                    withMainDispatcher(mainDispatcher) {
-                        testAction()
-                    }
-                } else {
-                    testAction()
-                }
-            }
-        }
     }
 
-    fun onSandboxMainThread(action: () -> Unit) {
+    internal fun onSandboxMainThread(action: () -> Unit) {
         sandbox.runOnMainThread {
             withSandboxContextClassLoader {
                 action()

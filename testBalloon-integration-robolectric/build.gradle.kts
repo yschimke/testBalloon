@@ -32,6 +32,7 @@ kotlin {
             dependencies {
                 api(projects.testBalloonFrameworkCore)
                 api(libs.org.robolectric)
+                implementation(libs.org.jetbrains.kotlinx.coroutines.android)
                 implementation(libs.org.jetbrains.kotlin.reflect)
             }
         }
@@ -41,7 +42,6 @@ kotlin {
                 implementation(libs.org.jetbrains.kotlin.test) // for assertions and specific JUnit 4 tests
                 implementation(libs.junit.junit4)
                 implementation(libs.androidx.test.core)
-                implementation(libs.org.jetbrains.kotlinx.coroutines.android)
             }
         }
     }
