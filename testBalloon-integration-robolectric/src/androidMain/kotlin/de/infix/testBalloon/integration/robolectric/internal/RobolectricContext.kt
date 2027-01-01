@@ -1,16 +1,22 @@
 package de.infix.testBalloon.integration.robolectric.internal
 
+import de.infix.testBalloon.framework.core.Test
 import de.infix.testBalloon.framework.core.TestElement
+import de.infix.testBalloon.framework.core.TestScopeContext
 import de.infix.testBalloon.framework.core.internal.logDebug
 import de.infix.testBalloon.framework.core.testPlatform
+import de.infix.testBalloon.framework.core.withMainDispatcher
 import de.infix.testBalloon.framework.shared.internal.Constants
 import de.infix.testBalloon.framework.shared.internal.TestBalloonInternalApi
 import de.infix.testBalloon.integration.robolectric.RobolectricSettings
 import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import local.org.robolectric.runner.common.ExperimentalRunnerApi
 import local.org.robolectric.runner.common.ManifestResolver
@@ -28,8 +34,8 @@ import org.robolectric.pluginapi.Sdk
 import org.robolectric.pluginapi.config.ConfigurationStrategy
 import org.robolectric.plugins.SdkCollection
 import java.lang.reflect.InvocationTargetException
-import kotlin.collections.set
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.reflect.KClass
 import kotlin.reflect.jvm.javaMethod
 
@@ -151,7 +157,7 @@ internal class RobolectricContext(
                     // Ui tests using Compose test rules must run on the Robolectric sandbox main thread. Otherwise,
                     // the following exception will be thrown (see issue #82):
                     //     "UnsupportedOperationException: main looper can only be controlled from main thread."
-                    runBlocking(inheritableContext + sandbox.mainDispatcherContext()) {
+                    runBlocking(inheritableContext + sandboxMainDispatcherExecutionEnvelope()) {
                         action()
                     }
                 } finally {
@@ -170,6 +176,71 @@ internal class RobolectricContext(
             it
         } else {
             it.minusKey(CoroutineDispatcher)
+        }
+    }
+
+    /**
+     * Returns a coroutine context element providing each [Test] with a Sandbox main dispatcher if necessary.
+     *
+     * - A sandbox dispatcher will not be provided if `kotlinx-coroutines-android` is missing.
+     * - A test using a `TestScope` gets a [StandardTestDispatcher] sharing its virtual time. As Robolectric runs the
+     *   test on the sandbox's main thread, that is where coroutines dispatched to [Dispatchers.Main] run, too.
+     * - Otherwise a sandbox dispatcher is used, which dispatches to the sandbox's main looper. Robolectric pauses this
+     *   looper by default, so a test must idle it to make progress.
+     *
+     * A main dispatcher which has already been set, for example via `TestConfig.mainDispatcher`, stays in effect.
+     */
+    private fun sandboxMainDispatcherExecutionEnvelope(): CoroutineContext {
+        // The dispatcher context must be created via `robolectricClassLoader`, as it depends on the sandbox's `Looper`.
+
+        val factoryClass = try {
+            sandbox.robolectricClassLoader.loadClass("kotlinx.coroutines.android.HandlerDispatcherKt")
+        } catch (_: ClassNotFoundException) {
+            return EmptyCoroutineContext
+        }
+
+        val looperClass = sandbox.robolectricClassLoader.loadClass("android.os.Looper")
+        val handlerClass = sandbox.robolectricClassLoader.loadClass("android.os.Handler")
+        val mainLooper = looperClass.getMethod("getMainLooper").invoke(null)
+        val handler = try {
+            // Like Android's own main dispatcher, do not wait for the next frame.
+            handlerClass.getMethod("createAsync", looperClass).invoke(null, mainLooper)
+        } catch (_: NoSuchMethodException) { // API level < 28
+            handlerClass.getConstructor(looperClass).newInstance(mainLooper)
+        }
+
+        // Invoke `Handler.asCoroutineDispatcher(name)`.
+        val mainLooperDispatcher = factoryClass.getMethod("from", handlerClass, String::class.java)
+            .invoke(null, handler, "Dispatchers.Robolectric.Main") as MainCoroutineDispatcher
+
+        @OptIn(TestBalloonInternalApi::class)
+        return object : Test.ExecutionEnvelope() {
+            override suspend fun execute(test: Test, testAction: suspend () -> Unit) {
+                val mainDispatcherIsPresent: Boolean = try {
+                    Dispatchers.Main.isDispatchNeeded(EmptyCoroutineContext) // invoked to check if it throws
+                    true
+                } catch (_: IllegalStateException) {
+                    false
+                }
+
+                fun platformDispatcherIsActive() = Dispatchers.Main.immediate === mainLooperDispatcher.immediate
+
+                if (!mainDispatcherIsPresent || platformDispatcherIsActive()) {
+                    val mainDispatcher = if (TestScopeContext.current() != null) {
+                        @OptIn(ExperimentalStdlibApi::class)
+                        val inheritedDispatcher = currentCoroutineContext()[CoroutineDispatcher] as? TestDispatcher
+                        // Without an inherited scheduler, the `TestScope` will adopt the main dispatcher's.
+                        StandardTestDispatcher(inheritedDispatcher?.scheduler)
+                    } else {
+                        mainLooperDispatcher
+                    }
+                    withMainDispatcher(mainDispatcher) {
+                        testAction()
+                    }
+                } else {
+                    testAction()
+                }
+            }
         }
     }
 

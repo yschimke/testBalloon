@@ -1,6 +1,7 @@
 package de.infix.testBalloon.framework.core
 
 import de.infix.testBalloon.framework.core.internal.testInfrastructureSupportsConcurrency
+import de.infix.testBalloon.framework.shared.internal.TestBalloonInternalApi
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -590,12 +591,16 @@ public fun TestConfig.testScope(isEnabled: Boolean, timeout: Duration = 60.secon
 /**
  * A context element, which, when present and enabled, makes a test execute in [kotlinx.coroutines.test.TestScope].
  */
-internal class TestScopeContext(internal val isEnabled: Boolean, internal val timeout: Duration) :
+@TestBalloonInternalApi
+public class TestScopeContext(internal val isEnabled: Boolean, internal val timeout: Duration) :
     AbstractCoroutineContextElement(Key) {
-    companion object {
+
+    @TestBalloonInternalApi
+    public companion object {
         private val Key = object : CoroutineContext.Key<TestScopeContext> {}
 
-        suspend fun current(): TestScopeContext? = currentCoroutineContext()[Key]?.run { if (isEnabled) this else null }
+        public suspend fun current(): TestScopeContext? =
+            currentCoroutineContext()[Key]?.run { if (isEnabled) this else null }
     }
 }
 

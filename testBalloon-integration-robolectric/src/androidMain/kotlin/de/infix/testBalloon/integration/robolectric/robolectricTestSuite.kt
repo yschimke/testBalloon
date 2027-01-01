@@ -125,12 +125,13 @@ private class ApplicationLifecycleTraversal : TestConfig.ExecutionTraversal {
     override suspend fun aroundEach(testElement: TestElement, elementAction: suspend TestElement.() -> Unit) {
         val lifecycleRoot = lifecycleRoot ?: testElement.also { lifecycleRoot = it }
         val robolectricContext = testElement.robolectricContext
-        val applicationLifetime =
-            robolectricContext.settings?.applicationLifetime ?: ApplicationLifetime.Test
+        val applicationLifetime = robolectricContext.settings?.applicationLifetime ?: ApplicationLifetime.Test
+        val isLifeCycleControllingElement = when (applicationLifetime) {
+            ApplicationLifetime.Test -> testElement is Test
+            ApplicationLifetime.RobolectricTestSuite -> testElement === lifecycleRoot
+        }
 
-        if ((applicationLifetime == ApplicationLifetime.Test && testElement is Test) ||
-            (applicationLifetime == ApplicationLifetime.RobolectricTestSuite && testElement == lifecycleRoot)
-        ) {
+        if (isLifeCycleControllingElement) {
             robolectricContext.withApplicationLifecycle(testElement) {
                 testElement.elementAction()
             }

@@ -1,10 +1,10 @@
 package de.infix.testBalloon.framework.core
 
 import de.infix.testBalloon.framework.core.TestFixture.TestEnvelopeContext
-import de.infix.testBalloon.framework.core.internal.TestExecutionWrappingContext
 import de.infix.testBalloon.framework.core.internal.TestSetupReport
 import de.infix.testBalloon.framework.core.internal.runTestAwaitingCompletion
 import de.infix.testBalloon.framework.shared.AbstractTest
+import de.infix.testBalloon.framework.shared.internal.TestBalloonInternalApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -63,13 +64,12 @@ public class Test internal constructor(
         if (isIncluded) {
             executeReporting(report) {
                 if (testElementIsEnabled) {
-                    @Suppress("DEPRECATION")
                     testConfig.executeWrapped(this) {
-                        val blockingEnvelope =
-                            TestEnvelopeContext.current()?.envelopeValue() as? TestFixture.BlockingEnvelope
-                        val testScopeContext = TestScopeContext.current()
+                        ExecutionEnvelope.execute(this) {
+                            val blockingEnvelope =
+                                TestEnvelopeContext.current()?.envelopeValue() as? TestFixture.BlockingEnvelope
+                            val testScopeContext = TestScopeContext.current()
 
-                        TestExecutionWrappingContext.executeWrapped(usesTestScope = testScopeContext != null) {
                             if (blockingEnvelope != null) {
                                 val inheritableContext = inheritableContext()
                                 blockingEnvelope.execute(test = this@Test) {
@@ -128,6 +128,26 @@ public class Test internal constructor(
             it
         } else {
             it.minusKey(CoroutineDispatcher)
+        }
+    }
+
+    /**
+     * A coroutine context element wrapping the execution of each [Test] whose coroutine context it is present in.
+     *
+     * Unlike [TestConfig] wrappers, this context's [execute] function runs inside the test's effective configuration.
+     */
+    @TestBalloonInternalApi
+    public abstract class ExecutionEnvelope : AbstractCoroutineContextElement(Key) {
+        /** Executes the test via [testAction], which must be invoked exactly once. */
+        public abstract suspend fun execute(test: Test, testAction: suspend () -> Unit)
+
+        internal companion object {
+            private val Key = object : CoroutineContext.Key<ExecutionEnvelope> {}
+
+            internal suspend fun execute(test: Test, testAction: suspend () -> Unit) {
+                val envelope = currentCoroutineContext()[Key]
+                if (envelope != null) envelope.execute(test, testAction) else testAction()
+            }
         }
     }
 
