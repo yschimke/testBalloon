@@ -6,6 +6,7 @@ import de.infix.testBalloon.framework.core.internal.reportingPathLimitBelowTopLe
 import de.infix.testBalloon.framework.shared.AbstractTestElement
 import de.infix.testBalloon.framework.shared.internal.Constants
 import de.infix.testBalloon.framework.shared.internal.ReportingMode
+import de.infix.testBalloon.framework.shared.internal.TestBalloonInternalApi
 import de.infix.testBalloon.framework.shared.internal.safeAsInternalId
 import de.infix.testBalloon.framework.shared.internal.safelyTransformed
 import kotlinx.atomicfu.atomic
@@ -58,6 +59,9 @@ public sealed class TestElement(
      */
     public class Path internal constructor(private val targetElement: TestElement) : AbstractTestElement.Path {
         override fun toString(): String = "«$internalId»"
+
+        @TestBalloonInternalApi
+        public fun asFileName(): String = internalId.safeAsFileName()
 
         /**
          * This path's internal ID, with as little transformation as possible, but safe for low-level infrastructure.
@@ -489,6 +493,9 @@ public sealed class TestElement(
     }
 }
 
+@TestBalloonInternalApi
+public fun String.safeAsFileName(): String = safelyTransformed(fileNameSafeReplacements)
+
 private fun String.safeAsSuiteDisplayName() = safelyTransformed(suiteDisplayNameReplacements)
 
 private fun String.safeAsLowerLevelSuiteDisplayName() = safelyTransformed(lowerLevelSuiteDisplayNameReplacements)
@@ -497,14 +504,14 @@ private fun String.safeAsTestDisplayName() = safelyTransformed(testDisplayNameRe
 
 private val suiteDisplayNameReplacements: Map<Char, Char>
     get() = if (TestSession.global.reportingMode.isGradleFiles) {
-        suiteDisplayNameReplacementsForGradleFileReporting
+        fileNameSafeReplacements
     } else {
         emptyMap()
     }
 
 // These characters are potentially file-system-incompatible on Windows. Gradle reporting does not escape
 // characters in what it considers to be a "package name", which in our hierarchy is every non-leaf suite.
-private val suiteDisplayNameReplacementsForGradleFileReporting = mapOf(
+private val fileNameSafeReplacements = mapOf(
     '<' to '＜',
     '>' to '＞',
     ':' to '։',

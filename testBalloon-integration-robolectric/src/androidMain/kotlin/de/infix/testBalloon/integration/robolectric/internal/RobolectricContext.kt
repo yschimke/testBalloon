@@ -151,7 +151,11 @@ internal class RobolectricContext(
             configureSandbox(sandbox)
 
             onSandboxMainThread {
-                testEnvironment.setUpApplicationState("${testElement.testElementPath}", configuration, manifest)
+                testEnvironment.setUpApplicationState(
+                    testElement.testElementPath.asFileName(),
+                    configuration,
+                    manifest
+                )
 
                 try {
                     // Ui tests using Compose test rules must run on the Robolectric sandbox main thread. Otherwise,
