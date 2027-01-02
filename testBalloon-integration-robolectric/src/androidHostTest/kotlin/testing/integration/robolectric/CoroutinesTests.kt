@@ -38,7 +38,7 @@ val CoroutinesTests by testSuite {
     for (apiLevel in listOf(34, 27)) {
         for (lifetime in ApplicationLifetime.entries) {
             robolectricTestSuite<BasicCoroutinesTestsContent>(
-                "basic: API level $apiLevel, lifetime $lifetime",
+                "basic, API level $apiLevel, lifetime $lifetime",
                 testConfig = TestConfig.robolectric {
                     sdk = apiLevel
                     applicationLifetime = lifetime
@@ -48,7 +48,7 @@ val CoroutinesTests by testSuite {
 
         for (testScopeIsEnabled in listOf(true, false)) {
             robolectricTestSuite<SuiteLevelTestFixturesTestsContent>(
-                "suite-level test fixtures: testScopeIsEnabled=$testScopeIsEnabled, API level $apiLevel",
+                "suite-level test fixtures, testScopeIsEnabled=$testScopeIsEnabled, API level $apiLevel",
                 testConfig = TestConfig.robolectric {
                     sdk = apiLevel
                     applicationLifetime = ApplicationLifetime.RobolectricTestSuite
@@ -56,7 +56,7 @@ val CoroutinesTests by testSuite {
             )
 
             robolectricTestSuite<TestLevelTestFixturesTestsContent>(
-                "test-level test fixtures: testScopeIsEnabled=$testScopeIsEnabled, API level $apiLevel",
+                "test-level test fixtures, testScopeIsEnabled=$testScopeIsEnabled, API level $apiLevel",
                 testConfig = TestConfig.robolectric {
                     sdk = apiLevel
                     applicationLifetime = ApplicationLifetime.Test
